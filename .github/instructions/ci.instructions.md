@@ -12,8 +12,9 @@ summary: Keep task ci, ci.yml and the hooks in sync. Pin each action and use lea
   each difference in review.
 - Local hooks in `.pre-commit-config.yaml` call Taskfile tasks. The hooks must not contain
   copies of the commands.
-- Pin each `uses:` to a full 40-character commit SHA, with a `# vX.Y.Z` comment. Reject tag
-  refs and branch refs.
+- Pin each `uses:` to a full 40-character commit SHA, with a `# vX.Y.Z` comment. An action
+  that publishes no version tags (dtolnay/rust-toolchain) carries the branch it tracks
+  (`# master`) instead. Reject tag refs and branch refs.
 - The workflow sets `permissions: {}` at the top. Each job sets the least privilege that it
   needs. Each `actions/checkout` sets `persist-credentials: false`.
 - Do not use `pull_request_target`. Do not put `${{ github.event.* }}` or other untrusted
