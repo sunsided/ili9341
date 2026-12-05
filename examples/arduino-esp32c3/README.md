@@ -2,14 +2,14 @@
 
 wokwi.com no longer compiles Rust online, so this demo uses an Arduino sketch. It sends
 raw ILI9341 commands over SPI, with the same init sequence as the `ili9341-ng` driver,
-and draws the same picture as the [Rust example](../esp32c3): color bars, a circle and
+and draws the same picture as the [Rust example](https://github.com/sunsided/ili9341/tree/main/examples/esp32c3): color bars, a circle and
 the text `ili9341-ng`, in landscape. Then it reads the display ID and power mode back
 and prints them.
 
 Two diagrams, one sketch:
 
 - `diagram.json` uses Wokwi's built-in `wokwi-ili9341` part. Reads return zeros.
-- `diagram-chip.json` uses the [`ili9341-sim` chip](../../sim/wokwi-chip/README.md),
+- `diagram-chip.json` uses the [`ili9341-sim` chip](https://github.com/sunsided/ili9341/blob/main/sim/wokwi-chip/README.md),
   loaded from this repository's GitHub Release via its `dependencies` entry. It answers
   the reads: `readback id=8A 93 41 power_mode=9C`.
 

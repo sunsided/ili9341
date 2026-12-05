@@ -2,7 +2,7 @@
 //!
 //! > A platform-agnostic driver for the Ilitek ILI9341 240×320 TFT LCD controller.
 //!
-//! This driver was built using [`embedded-hal`] 1.0 and [`ili9341-registers`]. Enable the
+//! This driver was built using [`embedded-hal`] 1.0 and [`ili9341-commands`]. Enable the
 //! `async` feature for an equivalent driver on [`embedded-hal-async`] in the `asynch`
 //! module, and the `embedded-graphics` feature for a [`DrawTarget`] implementation on the
 //! blocking driver: `Rgb565` on the driver, `Rgb666` through `Ili9341::rgb666`.
@@ -40,6 +40,24 @@
 //! the pulse on a GPIO with [`wait_for_tear`], then write. Without a `TE` line,
 //! [`Ili9341::read_scanline`] tells where the refresh is.
 //!
+//! ## Typed commands
+//!
+//! [`Ili9341::send`] sends any command of [`commands`] that carries parameters, and
+//! [`Ili9341::query`] sends any read command and decodes its response. Both work through
+//! the traits of [`hardware_commands`](commands::hardware_commands), so your own command
+//! types work the same way:
+//!
+//! ```
+//! use ili9341_ng::commands::{FrameRateControl, ReadPowerMode};
+//! use ili9341_ng::{Error, Ili9341, ReadInterface};
+//!
+//! fn slow_down<DI: ReadInterface>(display: &mut Ili9341<DI>) -> Result<bool, Error<DI::Error>> {
+//!     // 61 Hz: 31 clocks per line, no division.
+//!     display.send(FrameRateControl { division: 0, clocks_per_line: 31 })?;
+//!     Ok(display.query(ReadPowerMode)?.display_on())
+//! }
+//! ```
+//!
 //! ## Scrolling and partial mode
 //!
 //! Both work on frame memory lines: the 320 lines along the long side of the panel,
@@ -47,7 +65,7 @@
 //!
 //! [`embedded-hal`]: https://crates.io/crates/embedded-hal
 //! [`embedded-hal-async`]: https://crates.io/crates/embedded-hal-async
-//! [`ili9341-registers`]: https://crates.io/crates/ili9341-registers
+//! [`ili9341-commands`]: https://crates.io/crates/ili9341-commands
 //! [`SpiDevice`]: embedded_hal::spi::SpiDevice
 //! [`DrawTarget`]: https://docs.rs/embedded-graphics-core/latest/embedded_graphics_core/draw_target/trait.DrawTarget.html
 
@@ -67,11 +85,18 @@ mod interface;
 pub mod asynch;
 #[cfg(feature = "embedded-graphics")]
 mod graphics;
+#[cfg(kani)]
+mod verification;
+
+/// Doctests for the code examples in README.md (not part of the API).
+#[cfg(doctest)]
+#[doc = include_str!("../README.md")]
+mod readme_doctests {}
 
 #[cfg(feature = "embedded-graphics")]
 pub use graphics::Rgb666Target;
-pub use ili9341_registers as registers;
-pub use ili9341_registers::{Command, HEIGHT, WIDTH};
+pub use ili9341_commands as commands;
+pub use ili9341_commands::{HEIGHT, Opcode, WIDTH};
 pub use interface::{
     GpioBus, InterfaceError, OutputBus, ParallelInterface, ReadBus, SpiInterface, Word,
 };
@@ -118,33 +143,33 @@ pub const PANEL_INIT: &[(u8, &[u8])] = &[
     // reportedly attributes it to Ilitek and the panel maker (unverified, page not
     // readable): https://forums.adafruit.com/viewtopic.php?f=47&t=63229
     (0xEF, &[0x03, 0x80, 0x02]),
-    (Command::PWCTRLB.code(), &[0x00, 0xC1, 0x30]),
-    (Command::PWRONSEQ.code(), &[0x64, 0x03, 0x12, 0x81]),
-    (Command::DTCTRLA.code(), &[0x85, 0x00, 0x78]),
-    (Command::PWCTRLA.code(), &[0x39, 0x2C, 0x00, 0x34, 0x02]),
-    (Command::PUMPRATIO.code(), &[0x20]),
-    (Command::DTCTRLB.code(), &[0x00, 0x00]),
+    (Opcode::PWCTRLB.code(), &[0x00, 0xC1, 0x30]),
+    (Opcode::PWRONSEQ.code(), &[0x64, 0x03, 0x12, 0x81]),
+    (Opcode::DTCTRLA.code(), &[0x85, 0x00, 0x78]),
+    (Opcode::PWCTRLA.code(), &[0x39, 0x2C, 0x00, 0x34, 0x02]),
+    (Opcode::PUMPRATIO.code(), &[0x20]),
+    (Opcode::DTCTRLB.code(), &[0x00, 0x00]),
     // GVDD = 4.60 V.
-    (Command::PWCTRL1.code(), &[0x23]),
-    (Command::PWCTRL2.code(), &[0x10]),
+    (Opcode::PWCTRL1.code(), &[0x23]),
+    (Opcode::PWCTRL2.code(), &[0x10]),
     // VCOMH = 4.250 V, VCOML = -1.500 V.
-    (Command::VMCTRL1.code(), &[0x3E, 0x28]),
-    (Command::VMCTRL2.code(), &[0x86]),
+    (Opcode::VMCTRL1.code(), &[0x3E, 0x28]),
+    (Opcode::VMCTRL2.code(), &[0x86]),
     // 79 Hz frame rate.
-    (Command::FRMCTR1.code(), &[0x00, 0x18]),
-    (Command::DISCTRL.code(), &[0x08, 0x82, 0x27]),
+    (Opcode::FRMCTR1.code(), &[0x00, 0x18]),
+    (Opcode::DISCTRL.code(), &[0x08, 0x82, 0x27]),
     // 3-gamma off, gamma curve 1.
-    (Command::ENABLE_3G.code(), &[0x00]),
-    (Command::GAMSET.code(), &[0x01]),
+    (Opcode::ENABLE_3G.code(), &[0x00]),
+    (Opcode::GAMSET.code(), &[0x01]),
     (
-        Command::PGAMCTRL.code(),
+        Opcode::PGAMCTRL.code(),
         &[
             0x0F, 0x31, 0x2B, 0x0C, 0x0E, 0x08, 0x4E, 0xF1, 0x37, 0x07, 0x10, 0x03, 0x0E, 0x09,
             0x00,
         ],
     ),
     (
-        Command::NGAMCTRL.code(),
+        Opcode::NGAMCTRL.code(),
         &[
             0x00, 0x0E, 0x14, 0x03, 0x11, 0x07, 0x31, 0xC1, 0x48, 0x08, 0x0F, 0x0C, 0x31, 0x36,
             0x0F,
@@ -168,6 +193,7 @@ pub enum ColorDepth {
 
 impl ColorDepth {
     /// The bytes per pixel of the pixel data: 2 or 3.
+    #[must_use]
     pub const fn bytes_per_pixel(self) -> usize {
         match self {
             Self::Bits16 => 2,
@@ -176,28 +202,35 @@ impl ColorDepth {
     }
 
     /// The `COLMOD` parameter.
-    pub const fn pixel_format(self) -> registers::PixelFormat {
+    #[must_use]
+    pub const fn pixel_format(self) -> commands::PixelFormat {
         let bpp = match self {
-            Self::Bits16 => registers::PixelFormat::BPP_16,
-            Self::Bits18 => registers::PixelFormat::BPP_18,
+            Self::Bits16 => commands::PixelFormat::BPP_16,
+            Self::Bits18 => commands::PixelFormat::BPP_18,
         };
-        registers::PixelFormat::new().with_dpi(bpp).with_dbi(bpp)
+        commands::PixelFormat::new().with_dpi(bpp).with_dbi(bpp)
     }
 }
 
 /// Converts an RGB565 pixel into 6-bit `[r, g, b]` components, copying the most
 /// significant bit of red and blue into their new least significant bit.
+#[must_use]
 pub const fn rgb565_to_rgb666(pixel: u16) -> [u8; 3] {
-    let r = (pixel >> 11) as u8;
-    let g = (pixel >> 5) as u8 & 0x3F;
-    let b = pixel as u8 & 0x1F;
-    [r << 1 | r >> 4, g, b << 1 | b >> 4]
+    let [high, low] = pixel.to_be_bytes();
+    let r = high >> 3_u32;
+    let g = (high & 0x07) << 3_u32 | low >> 5_u32;
+    let b = low & 0x1F;
+    [r << 1_u32 | r >> 4_u32, g, b << 1_u32 | b >> 4_u32]
 }
 
 /// Converts 6-bit `[r, g, b]` components into an RGB565 pixel, dropping the least
 /// significant bit of red and blue.
+#[must_use]
 pub const fn rgb666_to_rgb565([r, g, b]: [u8; 3]) -> u16 {
-    ((r as u16 & 0x3E) << 10) | ((g as u16 & 0x3F) << 5) | ((b as u16 & 0x3E) >> 1)
+    let g = g & 0x3F;
+    let high = (r & 0x3E) << 2_u32 | g >> 3_u32;
+    let low = (g & 0x07) << 5_u32 | (b & 0x3E) >> 1_u32;
+    u16::from_be_bytes([high, low])
 }
 
 /// A pixel the driver can send in either color depth.
@@ -225,8 +258,17 @@ impl PixelData for [u8; 3] {
         match depth {
             ColorDepth::Bits16 => rgb666_to_rgb565(self).encode(depth),
             // Components sit in the upper six bits of each byte.
-            ColorDepth::Bits18 => (self.map(|c| c << 2), 3),
+            ColorDepth::Bits18 => (self.map(|c| c << 2_u32), 3),
         }
+    }
+}
+
+/// The last of `len` addresses from `start`, or `None` if they do not end within
+/// `limit` addresses or `len` is 0.
+const fn last_address(start: u16, len: u16, limit: u16) -> Option<u16> {
+    match start.checked_add(len) {
+        Some(end) if len > 0 && end <= limit => end.checked_sub(1),
+        _ => None,
     }
 }
 
@@ -274,11 +316,13 @@ pub enum Orientation {
 
 impl Orientation {
     /// Whether rows and columns are exchanged (`MV`).
+    #[must_use]
     pub const fn is_landscape(self) -> bool {
         matches!(self, Self::Landscape | Self::LandscapeFlipped)
     }
 
     /// The width and height in this orientation.
+    #[must_use]
     pub const fn size(self) -> (u16, u16) {
         if self.is_landscape() {
             (HEIGHT, WIDTH)
@@ -288,10 +332,11 @@ impl Orientation {
     }
 
     /// Applies the orientation to `madctl`, keeping its other bits.
+    #[must_use]
     pub const fn apply(
         self,
-        madctl: registers::MemoryAccessControl,
-    ) -> registers::MemoryAccessControl {
+        madctl: commands::MemoryAccessControl,
+    ) -> commands::MemoryAccessControl {
         let (my, mx, mv) = match self {
             Self::Portrait => (false, true, false),
             Self::Landscape => (false, false, true),
@@ -336,6 +381,10 @@ pub enum TearingEffect {
 /// Polls `te`; with the `async` feature,
 /// [`asynch::wait_for_tear`] waits for the edge instead.
 /// Enable `TE` first with [`Ili9341::set_tearing_effect`].
+///
+/// # Errors
+///
+/// Returns the pin error if `te` cannot be read.
 pub fn wait_for_tear<P: embedded_hal::digital::InputPin>(te: &mut P) -> Result<(), P::Error> {
     while te.is_high()? {}
     while te.is_low()? {}
@@ -345,6 +394,8 @@ pub fn wait_for_tear<P: embedded_hal::digital::InputPin>(te: &mut P) -> Result<(
 interface!(
     doc = "The bus between the host and the controller.",
     spi = embedded_hal::spi::SpiDevice,
+    trait_attrs = [],
+    parallel_attrs = [],
     async = [],
     await = [],
 );
