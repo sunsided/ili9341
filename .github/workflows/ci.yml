@@ -390,6 +390,9 @@ jobs:
         with:
           persist-credentials: false
       - uses: obi1kenobi/cargo-semver-checks-action@ca1782ea2c032f531b2c3fc696c447fa4962536d # v2.10
+        with:
+          # shortcut: ili9341-commands has no crates.io baseline yet; drop this after its first release.
+          exclude: ili9341-commands
 
   fuzz:
     name: fuzz targets build

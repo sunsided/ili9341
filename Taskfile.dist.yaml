@@ -212,7 +212,8 @@ tasks:
       - sh: cargo semver-checks --version
         msg: "cargo-semver-checks not found - cargo install --locked cargo-semver-checks"
     cmds:
-      - cargo semver-checks --workspace
+      # shortcut: ili9341-commands has no crates.io baseline yet; drop the exclude after its first release.
+      - cargo semver-checks --workspace --exclude ili9341-commands
 
   coverage:
     desc: Coverage report (lcov.info, gitignored; HTML with -- --html)
