@@ -5,6 +5,12 @@ This project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Changed
+
+- [**breaking**] Releases the 0.3.1 changes again as 0.4.0. 0.3.1 renamed the re-exported
+  opcode enum and switched to `ili9341-commands`, which breaks `ili9341-ng = "0.3"` users, so
+  it is yanked.
+
 ## [0.3.1](https://github.com/sunsided/ili9341/compare/v0.3.0...v0.3.1) - 2026-12-05
 
 ### Added
