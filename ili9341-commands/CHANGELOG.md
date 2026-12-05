@@ -5,6 +5,8 @@ This project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.3.1](https://github.com/sunsided/ili9341/compare/ili9341-commands-v0.3.0...ili9341-commands-v0.3.1) - 2026-12-05
+
 Renamed from `ili9341-registers`; the history below is the history of `ili9341-registers`.
 
 ### Added

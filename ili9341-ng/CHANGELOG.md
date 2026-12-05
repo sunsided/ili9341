@@ -5,6 +5,8 @@ This project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.3.1](https://github.com/sunsided/ili9341/compare/v0.3.0...v0.3.1) - 2026-12-05
+
 ### Added
 
 - `Ili9341::send` sends any typed command (`hardware_commands::Command<Opcode = u8>` +
