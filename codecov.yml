@@ -2,12 +2,16 @@ coverage:
   status:
     project:
       default:
+        target: auto
         # Allow small drops from refactoring without failing the check.
         threshold: 1%
     patch:
       default:
-        informational: true
+        target: 80%
 
 comment:
-  layout: "diff, files"
+  layout: "condensed_header, diff, flags, files"
   require_changes: true
+
+ignore:
+  - "fuzz/**"

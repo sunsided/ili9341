@@ -1,3 +1,0 @@
-[codespell]
-ignore-words-list = crate,te
-skip = .git,*.lock,lcov.info
