@@ -83,10 +83,12 @@ impl<DI: Interface> DrawTarget for Rgb666Target<'_, DI> {
     }
 }
 
+/// The RGB565 pixel of an `embedded-graphics` color.
 fn rgb565(color: Rgb565) -> u16 {
     color.into_storage()
 }
 
+/// The 6-bit `[r, g, b]` components of an `embedded-graphics` color.
 fn rgb666(color: Rgb666) -> [u8; 3] {
     [color.r(), color.g(), color.b()]
 }
@@ -109,22 +111,37 @@ where
 {
     let bounds = display.bounding_box();
     let mut run = [P::default(); RUN_LEN];
-    let mut len = 0;
+    let mut len = 0_usize;
     let mut start = Point::zero();
     for Pixel(point, color) in pixels {
         if !bounds.contains(point) {
             continue;
         }
-        let continues = len > 0 && len < RUN_LEN && point == start + Point::new(len as i32, 0);
-        if !continues {
-            draw_run(display, start, &run[..len])?;
+
+        if !continues_run(start, len, point) {
+            draw_run(display, start, run.get(..len).unwrap_or_default())?;
             start = point;
             len = 0;
         }
-        run[len] = convert(color);
-        len += 1;
+
+        // A run that does not continue starts again at 0, so the slot exists.
+        if let Some(slot) = run.get_mut(len) {
+            *slot = convert(color);
+            len = len.saturating_add(1);
+        }
     }
-    draw_run(display, start, &run[..len])
+
+    draw_run(display, start, run.get(..len).unwrap_or_default())
+}
+
+/// Whether `point` continues the run of `len` pixels from `start` one pixel to the right,
+/// and the run has room for it.
+fn continues_run(start: Point, len: usize, point: Point) -> bool {
+    let next_x = i32::try_from(len)
+        .ok()
+        .and_then(|len| start.x.checked_add(len));
+
+    len > 0 && len < RUN_LEN && point.y == start.y && next_x == Some(point.x)
 }
 
 /// Writes a horizontal run of on-screen pixels starting at `start`.
@@ -138,7 +155,14 @@ where
     P: PixelData,
 {
     // On screen, so the coordinates and the length fit into u16.
-    let (x, y, width) = (start.x as u16, start.y as u16, run.len() as u16);
+    let (Ok(x), Ok(y), Ok(width)) = (
+        u16::try_from(start.x),
+        u16::try_from(start.y),
+        u16::try_from(run.len()),
+    ) else {
+        return Err(Error::OutOfBounds);
+    };
+
     display.write_pixels(x, y, width, 1, run.iter().copied())
 }
 
@@ -190,9 +214,9 @@ fn window(area: &Rectangle) -> Option<(u16, u16, u16, u16)> {
     }
     // The rectangle lies within the screen, so all values fit into u16.
     Some((
-        area.top_left.x as u16,
-        area.top_left.y as u16,
-        area.size.width as u16,
-        area.size.height as u16,
+        u16::try_from(area.top_left.x).ok()?,
+        u16::try_from(area.top_left.y).ok()?,
+        u16::try_from(area.size.width).ok()?,
+        u16::try_from(area.size.height).ok()?,
     ))
 }

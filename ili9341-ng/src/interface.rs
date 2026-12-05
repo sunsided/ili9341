@@ -9,6 +9,27 @@ use embedded_hal::digital::{OutputPin, PinState};
 /// ([`Interface::send_pixel_slice`](crate::Interface::send_pixel_slice)) go out in one.
 pub(crate) const SPI_CHUNK: usize = 256;
 
+/// Splits `count` repetitions of a `pixel_len`-byte pixel into SPI chunks of whole pixels
+/// of at most [`SPI_CHUNK`] bytes, and returns the byte length of each chunk. Returns no
+/// chunks if `pixel_len` is 0 or larger than [`SPI_CHUNK`].
+pub(crate) fn repeat_chunks(pixel_len: usize, count: u32) -> impl Iterator<Item = usize> {
+    let per_chunk = SPI_CHUNK
+        .checked_div(pixel_len)
+        .and_then(|pixels| u32::try_from(pixels).ok())
+        .unwrap_or(0);
+    let full = count.checked_div(per_chunk).unwrap_or(0);
+    let rest = count.checked_rem(per_chunk).unwrap_or(0);
+    // Cannot saturate: a chunk holds at most SPI_CHUNK bytes.
+    let bytes =
+        move |pixels: u32| usize::try_from(pixels).map_or(0, |p| p.saturating_mul(pixel_len));
+
+    core::iter::repeat_n(
+        bytes(per_chunk),
+        usize::try_from(full).unwrap_or(usize::MAX),
+    )
+    .chain((rest > 0).then(|| bytes(rest)))
+}
+
 /// An interface error.
 #[derive(Debug, Copy, Clone, PartialEq, Eq)]
 #[cfg_attr(feature = "defmt", derive(defmt::Format))]
@@ -29,7 +50,9 @@ pub enum InterfaceError<B, P> {
 /// datasheet's read clock cycle is 150 ns, against 100 ns for writes.
 #[derive(Debug)]
 pub struct SpiInterface<SPI, DC> {
+    /// The SPI device, with `CSX` as its chip select.
     pub(crate) spi: SPI,
+    /// The `D/CX` pin: low for a command byte, high for parameters and pixel data.
     pub(crate) dc: DC,
 }
 
@@ -76,6 +99,10 @@ pub trait OutputBus {
     type Error;
 
     /// Drives all data lines to `value`; bit `n` goes to `Dn`.
+    ///
+    /// # Errors
+    ///
+    /// Returns the error of the data lines.
     fn set_value(&mut self, value: Self::Word) -> Result<(), Self::Error>;
 }
 
@@ -85,6 +112,7 @@ pub trait OutputBus {
 /// Sets each pin separately. For speed, implement [`OutputBus`] on a port register.
 #[derive(Debug)]
 pub struct GpioBus<P, const N: usize> {
+    /// The data line pins; `pins[n]` drives `Dn`.
     pins: [P; N],
 }
 
@@ -101,6 +129,7 @@ impl<P, const N: usize> GpioBus<P, N> {
 }
 
 impl<P: OutputPin, const N: usize> GpioBus<P, N> {
+    /// Drives pin `n` to bit `n` of `value`.
     fn set_bits(&mut self, value: u16) -> Result<(), P::Error> {
         for (n, pin) in self.pins.iter_mut().enumerate() {
             pin.set_state(PinState::from(value >> n & 1 != 0))?;
@@ -134,9 +163,17 @@ impl<P: OutputPin> OutputBus for GpioBus<P, 16> {
 /// direction of an [`OutputPin`].
 pub trait ReadBus: OutputBus {
     /// Switches the data lines to inputs.
+    ///
+    /// # Errors
+    ///
+    /// Returns the error of the data lines.
     fn set_input(&mut self) -> Result<(), Self::Error>;
 
     /// Switches the data lines back to outputs.
+    ///
+    /// # Errors
+    ///
+    /// Returns the error of the data lines.
     fn set_output(&mut self) -> Result<(), Self::Error>;
 
     /// Samples the data lines; bit `n` comes from `Dn`.
@@ -144,6 +181,10 @@ pub trait ReadBus: OutputBus {
     /// Called with `RDX` low. The controller needs up to 340 ns after the falling edge of
     /// `RDX` to drive frame memory data (`tRDLFM`), and 40 ns for other reads (`tRDLID`);
     /// wait that long here if the host is faster.
+    ///
+    /// # Errors
+    ///
+    /// Returns the error of the data lines.
     fn read_value(&mut self) -> Result<Self::Word, Self::Error>;
 }
 
@@ -160,9 +201,13 @@ pub trait ReadBus: OutputBus {
 /// `D[15:8]`, as pixel writes do.
 #[derive(Debug)]
 pub struct ParallelInterface<BUS, DC, WR, RD = ()> {
+    /// The data lines.
     bus: BUS,
+    /// The `D/CX` pin: low for a command byte, high for parameters and pixel data.
     dc: DC,
+    /// The `WRX` pin; the controller latches a word on its rising edge.
     wr: WR,
+    /// The `RDX` pin, or `()` for a write-only interface.
     rd: RD,
 }
 
@@ -215,6 +260,7 @@ where
         self.wr.set_high().map_err(InterfaceError::Pin)
     }
 
+    /// Writes a command byte with `D/CX` low, then its parameters with `D/CX` high.
     pub(crate) fn command(
         &mut self,
         command: u8,
@@ -228,6 +274,7 @@ where
             .try_for_each(|&parameter| self.write_word(parameter.into()))
     }
 
+    /// Writes pixel data with `D/CX` high, packed into bus words.
     pub(crate) fn pixel_data<I>(
         &mut self,
         bytes: I,
@@ -265,23 +312,28 @@ where
         read.and(restored)
     }
 
+    /// Reads the dummy word, then the response into `buffer`: frame memory two bytes per
+    /// word on a 16-bit bus, everything else one byte per word from `D[7:0]`.
     fn read_words(
         &mut self,
         command: u8,
         buffer: &mut [u8],
     ) -> Result<(), InterfaceError<BUS::Error, DC::Error>> {
         self.read_word()?;
-        let memory = command == crate::Command::RAMRD.code()
-            || command == crate::Command::READ_MEMORY_CONTINUE.code();
+        let memory = command == crate::Opcode::RAMRD.code()
+            || command == crate::Opcode::READ_MEMORY_CONTINUE.code();
         if memory && size_of::<BUS::Word>() == 2 {
             for bytes in buffer.chunks_mut(2) {
                 let word = self.read_word()?.to_be_bytes();
-                bytes.copy_from_slice(&word[..bytes.len()]);
+                for (byte, value) in bytes.iter_mut().zip(word) {
+                    *byte = value;
+                }
             }
         } else {
             for byte in buffer {
                 // Parameters use `D[7:0]` on the 16-bit bus.
-                *byte = self.read_word()? as u8;
+                let [_, low] = self.read_word()?.to_be_bytes();
+                *byte = low;
             }
         }
         Ok(())
@@ -300,12 +352,16 @@ where
 /// [`SpiInterface`] and [`ParallelInterface`].
 ///
 /// - `spi`: the `SpiDevice` trait to build on.
+/// - `trait_attrs`: attributes of the two traits.
+/// - `parallel_attrs`: attributes of the [`ParallelInterface`] methods, which never await.
 /// - `async`: empty, or `async` to make the methods async.
 /// - `await`: empty, or `.await` to await SPI calls.
 macro_rules! interface {
     (
         doc = $doc:literal,
         spi = $spi:path,
+        trait_attrs = [$(#[$trait_attr:meta])*],
+        parallel_attrs = [$(#[$parallel_attr:meta])*],
         async = [$($asy:tt)*],
         await = [$($aw:tt)*] $(,)?
     ) => {
@@ -313,16 +369,24 @@ macro_rules! interface {
         ///
         /// A command is the command byte with `D/CX` low, followed by its parameter bytes
         /// with `D/CX` high. Pixel data follows a `RAMWR` command with `D/CX` high.
-        #[allow(async_fn_in_trait)]
+        $(#[$trait_attr])*
         pub trait Interface {
             /// The error type.
             type Error;
 
             /// Sends a command and its parameters.
+            ///
+            /// # Errors
+            ///
+            /// Returns the bus or pin error.
             $($asy)* fn send_command(&mut self, command: u8, parameters: &[u8]) -> Result<(), Self::Error>;
 
             /// Sends pixel data as the byte stream of the 8-bit formats: two bytes per
             /// RGB565 pixel, three per RGB666 pixel. A 16-bit bus packs two bytes per word.
+            ///
+            /// # Errors
+            ///
+            /// Returns the bus or pin error.
             $($asy)* fn send_pixel_data<I>(&mut self, bytes: I) -> Result<(), Self::Error>
             where
                 I: IntoIterator<Item = u8>;
@@ -331,22 +395,34 @@ macro_rules! interface {
             ///
             /// [`SpiInterface`](crate::SpiInterface) hands the slice to the SPI device in
             /// one write, which a DMA-capable device can send without copying.
+            ///
+            /// # Errors
+            ///
+            /// Returns the bus or pin error.
             $($asy)* fn send_pixel_slice(&mut self, bytes: &[u8]) -> Result<(), Self::Error> {
                 self.send_pixel_data(bytes.iter().copied()) $($aw)*
             }
 
             /// Sends the bytes of one pixel `count` times, like
             /// [`send_pixel_data`](Self::send_pixel_data).
+            ///
+            /// # Errors
+            ///
+            /// Returns the bus or pin error.
             $($asy)* fn send_pixel_repeat(&mut self, pixel: &[u8], count: u32) -> Result<(), Self::Error> {
                 self.send_pixel_data((0..count).flat_map(|_| pixel.iter().copied())) $($aw)*
             }
         }
 
         /// An [`Interface`] that can read from the controller.
-        #[allow(async_fn_in_trait)]
+        $(#[$trait_attr])*
         pub trait ReadInterface: Interface {
             /// Sends a read command with `D/CX` low and reads its response into `buffer`,
             /// skipping the dummy cycles the interface has for `command`.
+            ///
+            /// # Errors
+            ///
+            /// Returns the bus or pin error.
             $($asy)* fn read(&mut self, command: u8, buffer: &mut [u8]) -> Result<(), Self::Error>;
         }
 
@@ -375,20 +451,25 @@ macro_rules! interface {
 
                 // Each chunk is its own SPI transaction; the controller keeps writing
                 // memory across chip-select cycles until the next command.
-                let mut buffer = [0; $crate::interface::SPI_CHUNK];
-                let mut len = 0;
-                for byte in bytes {
-                    buffer[len] = byte;
-                    len += 1;
-                    if len == buffer.len() {
-                        self.spi.write(&buffer) $($aw)* .map_err($crate::InterfaceError::Bus)?;
-                        len = 0;
+                let mut buffer = [0_u8; $crate::interface::SPI_CHUNK];
+                let mut bytes = bytes.into_iter();
+                loop {
+                    // `zip` asks the buffer first, so it takes no byte past a full chunk.
+                    let len = buffer
+                        .iter_mut()
+                        .zip(&mut bytes)
+                        .map(|(slot, byte)| *slot = byte)
+                        .count();
+                    if len == 0 {
+                        return Ok(());
+                    }
+
+                    let chunk = buffer.get(..len).unwrap_or_default();
+                    self.spi.write(chunk) $($aw)* .map_err($crate::InterfaceError::Bus)?;
+                    if len < buffer.len() {
+                        return Ok(());
                     }
                 }
-                if len > 0 {
-                    self.spi.write(&buffer[..len]) $($aw)* .map_err($crate::InterfaceError::Bus)?;
-                }
-                Ok(())
             }
 
             $($asy)* fn send_pixel_slice(&mut self, bytes: &[u8]) -> Result<(), Self::Error> {
@@ -404,17 +485,13 @@ macro_rules! interface {
                 self.dc.set_high().map_err($crate::InterfaceError::Pin)?;
 
                 // Whole pixels per chunk, written once and sent as often as needed.
-                let per_chunk = CHUNK / pixel.len();
-                let mut buffer = [0; CHUNK];
-                buffer
-                    .chunks_exact_mut(pixel.len())
-                    .for_each(|bytes| bytes.copy_from_slice(pixel));
-                let mut remaining = count;
-                while remaining > 0 {
-                    let pixels = remaining.min(per_chunk as u32);
-                    let len = pixels as usize * pixel.len();
-                    self.spi.write(&buffer[..len]) $($aw)* .map_err($crate::InterfaceError::Bus)?;
-                    remaining -= pixels;
+                let mut buffer = [0_u8; CHUNK];
+                for (byte, value) in buffer.iter_mut().zip(pixel.iter().cycle()) {
+                    *byte = *value;
+                }
+                for len in $crate::interface::repeat_chunks(pixel.len(), count) {
+                    let chunk = buffer.get(..len).unwrap_or_default();
+                    self.spi.write(chunk) $($aw)* .map_err($crate::InterfaceError::Bus)?;
                 }
                 Ok(())
             }
@@ -427,16 +504,16 @@ macro_rules! interface {
         {
             $($asy)* fn read(&mut self, command: u8, buffer: &mut [u8]) -> Result<(), Self::Error> {
                 use embedded_hal::spi::Operation;
-                use $crate::Command;
+                use $crate::Opcode;
 
                 // Memory reads start with a dummy byte, reads of more than one byte with
                 // a dummy clock; 8-bit reads have none. The datasheet shows the dummy
                 // clock for the 24- and 32-bit reads; `GET_SCANLINE` is assumed to have it.
-                let dummy_byte = command == Command::RAMRD.code()
-                    || command == Command::READ_MEMORY_CONTINUE.code();
-                let dummy_bit = command == Command::RDDIDIF.code()
-                    || command == Command::RDDST.code()
-                    || command == Command::GET_SCANLINE.code();
+                let dummy_byte = command == Opcode::RAMRD.code()
+                    || command == Opcode::READ_MEMORY_CONTINUE.code();
+                let dummy_bit = command == Opcode::RDDIDIF.code()
+                    || command == Opcode::RDDST.code()
+                    || command == Opcode::GET_SCANLINE.code();
 
                 // D/CX cannot change within one SPI transaction; the datasheet's read
                 // timing only requires it low for the command byte.
@@ -446,9 +523,9 @@ macro_rules! interface {
                 self.spi
                     .transaction(&mut [
                         Operation::Write(&[command]),
-                        Operation::Read(&mut dummy[..usize::from(dummy_byte)]),
+                        Operation::Read(dummy.get_mut(..usize::from(dummy_byte)).unwrap_or_default()),
                         Operation::Read(buffer),
-                        Operation::Read(&mut last[..usize::from(dummy_bit)]),
+                        Operation::Read(last.get_mut(..usize::from(dummy_bit)).unwrap_or_default()),
                     ])
                     $($aw)*
                     .map_err($crate::InterfaceError::Bus)?;
@@ -457,7 +534,7 @@ macro_rules! interface {
                     let mut next = last[0];
                     for byte in buffer.iter_mut().rev() {
                         let current = *byte;
-                        *byte = current << 1 | next >> 7;
+                        *byte = current << 1_u32 | next >> 7_u32;
                         next = current;
                     }
                 }
@@ -473,10 +550,12 @@ macro_rules! interface {
         {
             type Error = $crate::InterfaceError<BUS::Error, DC::Error>;
 
+            $(#[$parallel_attr])*
             $($asy)* fn send_command(&mut self, command: u8, parameters: &[u8]) -> Result<(), Self::Error> {
                 self.command(command, parameters)
             }
 
+            $(#[$parallel_attr])*
             $($asy)* fn send_pixel_data<I>(&mut self, bytes: I) -> Result<(), Self::Error>
             where
                 I: IntoIterator<Item = u8>,
@@ -492,6 +571,7 @@ macro_rules! interface {
             WR: embedded_hal::digital::OutputPin<Error = DC::Error>,
             RD: embedded_hal::digital::OutputPin<Error = DC::Error>,
         {
+            $(#[$parallel_attr])*
             $($asy)* fn read(&mut self, command: u8, buffer: &mut [u8]) -> Result<(), Self::Error> {
                 self.read_response(command, buffer)
             }

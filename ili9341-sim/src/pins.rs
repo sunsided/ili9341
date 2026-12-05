@@ -35,26 +35,33 @@ pub enum Line {
 /// All lines share one type, so data lines fit into an array such as `[SimPin; 8]`.
 #[derive(Debug, Copy, Clone)]
 pub struct SimPin<'a> {
+    /// The model the pin is connected to.
     model: &'a RefCell<Ili9341Model>,
+    /// The line the pin drives or reads.
     line: Line,
 }
 
 impl<'a> SimPin<'a> {
     /// Creates a pin that drives `line` of `model`.
+    #[must_use]
     pub fn new(model: &'a RefCell<Ili9341Model>, line: Line) -> Self {
         Self { model, line }
     }
 
     /// Eight data pins `D0`–`D7`.
+    #[must_use]
     pub fn data8(model: &'a RefCell<Ili9341Model>) -> [Self; 8] {
-        core::array::from_fn(|n| Self::new(model, Line::Data(n as u8)))
+        [0, 1, 2, 3, 4, 5, 6, 7].map(|n| Self::new(model, Line::Data(n)))
     }
 
     /// Sixteen data pins `D0`–`D15`.
+    #[must_use]
     pub fn data16(model: &'a RefCell<Ili9341Model>) -> [Self; 16] {
-        core::array::from_fn(|n| Self::new(model, Line::Data(n as u8)))
+        [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]
+            .map(|n| Self::new(model, Line::Data(n)))
     }
 
+    /// Drives the line to `high` and lets the model react to the edge.
     fn set(&mut self, high: bool) {
         let mut model = self.model.borrow_mut();
         match self.line {
@@ -122,15 +129,22 @@ impl InputPin for SimPin<'_> {
     }
 }
 
-impl Wait for SimPin<'_> {
-    async fn wait_for_high(&mut self) -> Result<(), Infallible> {
-        while self.is_low()? {}
+impl SimPin<'_> {
+    /// Polls the line until it reaches `high`. Each poll of `TE` advances the model clock.
+    fn poll_until(&mut self, high: bool) -> Result<(), Infallible> {
+        while self.is_high()? != high {}
         Ok(())
     }
+}
 
-    async fn wait_for_low(&mut self) -> Result<(), Infallible> {
-        while self.is_high()? {}
-        Ok(())
+impl Wait for SimPin<'_> {
+    // The model has no executor to wake; polling finishes before the future is ready.
+    fn wait_for_high(&mut self) -> impl Future<Output = Result<(), Infallible>> {
+        core::future::ready(self.poll_until(true))
+    }
+
+    fn wait_for_low(&mut self) -> impl Future<Output = Result<(), Infallible>> {
+        core::future::ready(self.poll_until(false))
     }
 
     async fn wait_for_rising_edge(&mut self) -> Result<(), Infallible> {

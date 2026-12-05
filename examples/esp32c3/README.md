@@ -15,7 +15,7 @@ blocking `ili9341-ng` driver and `embedded-graphics`.
 ## Run in Wokwi
 
 `diagram.json` uses Wokwi's built-in `wokwi-ili9341` part; `diagram-chip.json` swaps in
-the [`ili9341-sim` chip](../../sim/wokwi-chip/README.md) and wires MISO to GPIO2.
+the [`ili9341-sim` chip](https://github.com/sunsided/ili9341/blob/main/sim/wokwi-chip/README.md) and wires MISO to GPIO2.
 Requires `rustup target add riscv32imc-unknown-none-elf wasm32-unknown-unknown`,
 [`wokwi-cli`](https://docs.wokwi.com/wokwi-ci/cli-installation) and `WOKWI_CLI_TOKEN`.
 

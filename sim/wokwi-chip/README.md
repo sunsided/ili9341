@@ -1,6 +1,6 @@
 # ILI9341 Wokwi custom chip
 
-Wraps the [`ili9341-sim`](../../ili9341-sim) behavioral model into a
+Wraps the [`ili9341-sim`](https://github.com/sunsided/ili9341/tree/main/ili9341-sim) behavioral model into a
 [Wokwi custom chip](https://docs.wokwi.com/chips-api/getting-started) with a 240×320
 display.
 
@@ -50,4 +50,4 @@ Unlike Wokwi's built-in `wokwi-ili9341` part, the chip answers reads over SPI an
 parallel bus, supports the parallel buses, 18-bit color, scrolling, partial and idle
 mode, drives `TE` at the frame rate set by `FRMCTR1`, and reports commands sent too
 early after a reset or sleep change on the debug console. It follows the model's reading
-of the datasheet; see the [`ili9341-sim`](../../ili9341-sim/src/lib.rs) assumptions.
+of the datasheet; see the [`ili9341-sim`](https://github.com/sunsided/ili9341/blob/main/ili9341-sim/src/lib.rs) assumptions.

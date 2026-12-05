@@ -45,6 +45,10 @@
 /// blanking, when writing the frame memory does not tear.
 ///
 /// Enable `TE` first with [`Ili9341::set_tearing_effect`].
+///
+/// # Errors
+///
+/// Returns the pin error if `te` cannot be read.
 pub async fn wait_for_tear<P: embedded_hal_async::digital::Wait>(
     te: &mut P,
 ) -> Result<(), P::Error> {
@@ -54,6 +58,14 @@ pub async fn wait_for_tear<P: embedded_hal_async::digital::Wait>(
 interface!(
     doc = "The bus between the host and the controller, async.",
     spi = embedded_hal_async::spi::SpiDevice,
+    trait_attrs = [#[expect(
+        async_fn_in_trait,
+        reason = "the futures stay on the caller's executor; a Send bound would exclude single-core executors"
+    )]],
+    parallel_attrs = [#[expect(
+        clippy::unused_async_trait_impl,
+        reason = "the parallel bus drives its pins synchronously; the trait needs async"
+    )]],
     async = [async],
     await = [.await],
 );

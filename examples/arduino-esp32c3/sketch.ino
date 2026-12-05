@@ -2,7 +2,7 @@
 //
 // Draws the same picture as the Rust example in ../esp32c3 with raw ILI9341 commands
 // over SPI, and prints the same serial line. The command codes and the init sequence
-// are those of the ili9341-registers and ili9341-ng crates. Then it reads the display
+// are those of the ili9341-commands and ili9341-ng crates. Then it reads the display
 // ID and power mode back; that needs the ili9341-sim chip (diagram-chip.json), as
 // Wokwi's built-in ILI9341 returns zeros for every read.
 // Wiring: SCK = GPIO6, MOSI = GPIO7, MISO = GPIO2, CS = GPIO10, D/C = GPIO4, RST = GPIO5.

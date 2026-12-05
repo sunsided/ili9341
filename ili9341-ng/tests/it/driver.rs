@@ -4,7 +4,7 @@ use core::cell::RefCell;
 use fake_bus::{Clock, FakeDelay};
 use ili9341_ng::{ColorDepth, rgb565_to_rgb666, rgb666_to_rgb565};
 use ili9341_ng::{
-    ColorOrder, Command, Error, GpioBus, HEIGHT, Ili9341, Interface, Orientation, OutputBus,
+    ColorOrder, Error, GpioBus, HEIGHT, Ili9341, Interface, Opcode, Orientation, OutputBus,
     ParallelInterface, ReadBus, ReadInterface, SpiInterface, TearingEffect, WIDTH,
 };
 use ili9341_sim::{FakeSpi, Ili9341Model, InterfaceMode, Line, MODEL_DISPLAY_ID, SimPin};
@@ -36,10 +36,10 @@ fn init_configures_controller() {
     let display = init(&model, spi(&model));
     assert_eq!(model.borrow().madctl().into_bits(), 0x48); // MX | BGR
     let m = model.borrow();
-    assert_eq!(m.parameters(Command::PWCTRL1.code()), [0x23]);
-    assert_eq!(m.parameters(Command::VMCTRL1.code()), [0x3E, 0x28]);
-    assert_eq!(m.parameters(Command::PGAMCTRL.code()).len(), 15);
-    assert_eq!(m.parameters(Command::NGAMCTRL.code())[14], 0x0F);
+    assert_eq!(m.parameters(Opcode::PWCTRL1.code()), [0x23]);
+    assert_eq!(m.parameters(Opcode::VMCTRL1.code()), [0x3E, 0x28]);
+    assert_eq!(m.parameters(Opcode::PGAMCTRL.code()).len(), 15);
+    assert_eq!(m.parameters(Opcode::NGAMCTRL.code())[14], 0x0F);
     assert_eq!(display.dimensions(), (WIDTH, HEIGHT));
 }
 
@@ -257,8 +257,13 @@ fn embedded_graphics_clips() {
         .draw(&mut display)
         .unwrap();
     // A horizontal run longer than one batch, broken by an off-screen pixel and a jump.
-    let run = (0..40)
-        .map(|x| Pixel(Point::new(280 + x, 100), Rgb565::new(0, 0, x as u8 % 32)))
+    let run = (0_u8..40)
+        .map(|x| {
+            Pixel(
+                Point::new(280 + i32::from(x), 100),
+                Rgb565::new(0, 0, x % 32),
+            )
+        })
         .chain([
             Pixel(Point::new(-1, 100), Rgb565::RED),
             Pixel(Point::new(0, 101), Rgb565::BLUE),
@@ -271,9 +276,9 @@ fn embedded_graphics_clips() {
     assert_eq!((m.gram(238, 10), m.gram(238, 11)), (1, 2));
     assert_eq!((m.gram(239, 10), m.gram(239, 11)), (3, 4));
     assert_eq!(m.gram(5, 5), Rgb565::GREEN.into_storage());
-    for x in 0..40u16 {
-        let expected = Rgb565::new(0, 0, (x % 32) as u8).into_storage();
-        assert_eq!(m.gram(100, 280 + x), expected, "x = {x}");
+    for x in 0_u8..40 {
+        let expected = Rgb565::new(0, 0, x % 32).into_storage();
+        assert_eq!(m.gram(100, 280 + u16::from(x)), expected, "x = {x}");
     }
     assert_eq!(m.gram(101, 0), Rgb565::BLUE.into_storage());
 }
@@ -294,8 +299,8 @@ where
     display.draw_pixels(0, 1, 1, 1, [0xF81F]).unwrap();
 
     let m = model.borrow();
-    for (x, pixel) in RGB666.iter().enumerate() {
-        assert_eq!(m.gram_rgb666(0, x as u16), *pixel, "x = {x}");
+    for (x, pixel) in (0_u16..).zip(RGB666.iter()) {
+        assert_eq!(m.gram_rgb666(0, x), *pixel, "x = {x}");
     }
     assert_eq!(m.gram_rgb666(1, 0), [63, 0, 63]);
 }
@@ -345,7 +350,9 @@ fn rgb666_in_16bit_color_drops_lsbs() {
 fn rejects_8bit_rgb666_components() {
     let model = RefCell::new(Ili9341Model::new(InterfaceMode::Spi));
     let mut display = init(&model, spi(&model));
-    let _ = display.draw_pixels_rgb666(0, 0, 1, 1, [[128, 128, 128]]);
+    display
+        .draw_pixels_rgb666(0, 0, 1, 1, [[128, 128, 128]])
+        .unwrap();
 }
 
 #[test]
@@ -411,7 +418,7 @@ fn scrolls() {
 
     display.set_scroll_area(10, 20).unwrap();
     assert_eq!(
-        model.borrow().parameters(Command::VSCRDEF.code()),
+        model.borrow().parameters(Opcode::VSCRDEF.code()),
         [0, 10, 1, 34, 0, 20]
     );
     display.set_scroll_start(15).unwrap();
@@ -533,7 +540,7 @@ fn draw_raw_writes_slices_in_either_depth() {
 
     display.set_color_depth(ColorDepth::Bits18).unwrap();
     display
-        .draw_raw(4, 6, 1, 1, &[63 << 2, 1 << 2, 2 << 2])
+        .draw_raw(4, 6, 1, 1, &[63_u8 << 2_u32, 1_u8 << 2_u32, 2_u8 << 2_u32])
         .unwrap();
     assert_eq!(
         display.draw_raw(0, 0, 1, 1, &[0; 2]),
@@ -589,17 +596,17 @@ fn tearing_effect_and_idle_mode() {
         .set_tearing_effect(Some(TearingEffect::VAndHBlank))
         .unwrap();
     assert!(model.borrow().is_tearing_effect_on());
-    assert_eq!(model.borrow().parameters(Command::TEON.code()), [1]);
+    assert_eq!(model.borrow().parameters(Opcode::TEON.code()), [1]);
     display
         .set_tearing_effect(Some(TearingEffect::VBlank))
         .unwrap();
-    assert_eq!(model.borrow().parameters(Command::TEON.code()), [0]);
+    assert_eq!(model.borrow().parameters(Opcode::TEON.code()), [0]);
     display.set_tearing_effect(None).unwrap();
     assert!(!model.borrow().is_tearing_effect_on());
 
     display.set_tear_scanline(300).unwrap();
     assert_eq!(
-        model.borrow().parameters(Command::SET_TEAR_SCANLINE.code()),
+        model.borrow().parameters(Opcode::SET_TEAR_SCANLINE.code()),
         [1, 44]
     );
     assert_eq!(display.set_tear_scanline(HEIGHT), Err(Error::OutOfBounds));
@@ -619,14 +626,14 @@ fn tearing_effect_and_idle_mode() {
 fn init_with_custom_panel_settings() {
     let model = RefCell::new(Ili9341Model::new(InterfaceMode::Spi));
     let mut display = Ili9341::new(spi(&model));
-    let panel: &[(u8, &[u8])] = &[(Command::PWCTRL1.code(), &[0x21])];
+    let panel: &[(u8, &[u8])] = &[(Opcode::PWCTRL1.code(), &[0x21])];
     display
         .init_with(&mut FakeDelay::new(&model), panel)
         .unwrap();
     let m = model.borrow();
     assert!(m.is_display_on());
-    assert_eq!(m.parameters(Command::PWCTRL1.code()), [0x21]);
-    assert_eq!(m.parameters(Command::VMCTRL1.code()), [] as [u8; 0]);
+    assert_eq!(m.parameters(Opcode::PWCTRL1.code()), [0x21]);
+    assert_eq!(m.parameters(Opcode::VMCTRL1.code()), [0_u8; 0]);
     assert_eq!(m.ignored_commands(), 0);
 }
 
@@ -657,7 +664,9 @@ macro_rules! sim_read_bus {
             }
 
             fn read_value(&mut self) -> Result<$word, Self::Error> {
-                Ok(self.model.borrow().data_out() as $word)
+                // The 8-bit bus samples `D[7:0]`.
+                let lines = self.model.borrow().data_out() & u16::from(<$word>::MAX);
+                Ok(<$word>::try_from(lines).unwrap())
             }
         }
     };
@@ -678,7 +687,7 @@ where
     assert_eq!(display.read_pixel_format().unwrap().into_bits(), 0x55);
     assert_eq!(display.read_display_id().unwrap(), MODEL_DISPLAY_ID);
     assert_eq!(display.read_ids().unwrap(), MODEL_DISPLAY_ID);
-    assert_ne!(display.read_display_status().unwrap() & 1 << 17, 0); // sleep out
+    assert_ne!(display.read_display_status().unwrap() & 1_u32 << 17_u32, 0); // sleep out
     let scanline = model.borrow().scanline();
     assert_eq!(display.read_scanline().unwrap(), scanline);
 
@@ -737,9 +746,10 @@ fn reads_status_modes_and_scanline() {
     let status = display.read_display_status().unwrap();
     // Booster, MADCTL MX | BGR, 16-bit, sleep out, normal mode, inversion, display on,
     // tearing effect on in mode 1.
-    let expected = 1 << 31 | 0x12 << 25 | 0b101 << 20 | 1 << 17 | 1 << 16 | 1 << 13;
-    assert_eq!(status, expected | 1 << 10 | 1 << 9 | 1 << 5);
-    assert_eq!(display.read_image_mode().unwrap(), 1 << 5);
+    let bit = |n: u32| 1_u32 << n;
+    let expected = bit(31) | 0x12 << 25_u32 | 0b101 << 20_u32 | bit(17) | bit(16) | bit(13);
+    assert_eq!(status, expected | bit(10) | bit(9) | bit(5));
+    assert_eq!(display.read_image_mode().unwrap(), 1_u8 << 5_u32);
     assert_eq!(display.read_signal_mode().unwrap(), 0xC0);
     assert_eq!(display.read_ids().unwrap(), MODEL_DISPLAY_ID);
 
@@ -748,7 +758,7 @@ fn reads_status_modes_and_scanline() {
     let frame = line * 324;
     {
         let mut m = model.borrow_mut();
-        let into_frame = m.scanline() as u64 * line;
+        let into_frame = u64::from(m.scanline()) * line;
         m.advance_ns(frame - into_frame + 100 * line);
     }
     assert_eq!(display.read_scanline().unwrap(), 100);
@@ -762,7 +772,7 @@ fn frame_rate_sets_the_line_time() {
     assert_eq!(model.borrow().line_ns(), 39_024);
 
     display.set_frame_rate(1, 16).unwrap();
-    assert_eq!(model.borrow().parameters(Command::FRMCTR1.code()), [1, 16]);
+    assert_eq!(model.borrow().parameters(Opcode::FRMCTR1.code()), [1, 16]);
     assert_eq!(model.borrow().line_ns(), 52_032);
     assert_eq!(display.set_frame_rate(4, 16), Err(Error::OutOfBounds));
     assert_eq!(display.set_frame_rate(0, 15), Err(Error::OutOfBounds));
@@ -778,7 +788,7 @@ fn waits_for_vertical_blanking() {
         .set_tearing_effect(Some(TearingEffect::VBlank))
         .unwrap();
 
-    for _ in 0..2 {
+    for _ in 0_u8..2 {
         ili9341_ng::wait_for_tear(&mut te).unwrap();
         let m = model.borrow();
         assert!(m.te_level());
@@ -806,15 +816,15 @@ fn waits_for_vertical_blanking_async() {
 fn transactions(model: &RefCell<Ili9341Model>, f: impl FnOnce()) -> u64 {
     let before = model.borrow().spi_transactions();
     f();
-    model.borrow().spi_transactions() - before
+    model.borrow().spi_transactions().wrapping_sub(before)
 }
 
 #[test]
 fn bulk_writes_use_few_transactions() {
-    let model = RefCell::new(Ili9341Model::new(InterfaceMode::Spi));
-    let mut display = init(&model, spi(&model));
     // CASET and PASET take two each (command, then parameters), RAMWR one.
     const WINDOW: u64 = 5;
+    let model = RefCell::new(Ili9341Model::new(InterfaceMode::Spi));
+    let mut display = init(&model, spi(&model));
 
     // 153,600 bytes in 256-byte chunks.
     let fill = transactions(&model, || display.fill_screen(0xF800).unwrap());
@@ -828,7 +838,7 @@ fn bulk_writes_use_few_transactions() {
     display.set_color_depth(ColorDepth::Bits16).unwrap();
     let frame = vec![0x55; usize::from(WIDTH) * usize::from(HEIGHT) * 2];
     let raw = transactions(&model, || {
-        display.draw_raw(0, 0, WIDTH, HEIGHT, &frame).unwrap()
+        display.draw_raw(0, 0, WIDTH, HEIGHT, &frame).unwrap();
     });
     assert_eq!(raw, WINDOW + 1);
     assert_eq!(model.borrow().gram(WIDTH - 1, HEIGHT - 1), 0x5555);

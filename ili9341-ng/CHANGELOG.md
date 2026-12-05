@@ -5,6 +5,31 @@ This project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- `Ili9341::send` sends any typed command (`hardware_commands::Command<Opcode = u8>` +
+  `ToBits`), and `Ili9341::query` sends any typed read command (`Query`) and decodes its
+  response. Both take the types of `ili9341-commands` and your own; the async driver has
+  the same methods.
+- Property tests, a fuzz target and Kani proofs.
+- REUSE metadata and SPDX license texts.
+
+### Changed
+
+- [**breaking**] The command crate is now `ili9341-commands` (formerly `ili9341-registers`),
+  re-exported as `ili9341_ng::commands` instead of `ili9341_ng::registers`.
+- [**breaking**] The re-exported opcode enum `Command` is now `Opcode`
+  (`ili9341_ng::Opcode::SWRESET`), so it no longer shares its name with the
+  `hardware_commands::Command` trait. `PANEL_INIT` and `init_with` are unchanged.
+- The driver encodes its parameters and decodes its responses through the typed commands
+  and queries of `ili9341-commands`. The bytes on the bus are the same.
+- Enable the safety-critical lint set of the workspace and fix its findings: no lossy
+  casts, no unchecked arithmetic or indexing on bus and caller input.
+- `ColorDepth::bytes_per_pixel`, `ColorDepth::pixel_format`, the `Orientation` methods,
+  `rgb565_to_rgb666` and `rgb666_to_rgb565` are `#[must_use]`.
+- Move the integration tests under `tests/it`.
+- Switch releases from cargo-release to release-plz.
+
 ## [0.3.0] - 2026-11-16
 
 [0.3.0]: https://github.com/sunsided/ili9341/releases/tag/v0.3.0
