@@ -18,14 +18,15 @@ pr_branch_prefix = "release/"
 # and the commit parsers skip it via ^Release. {{ package }} is set only for one crate and
 # {{ version }} only for one crate or a shared version; unset variables fail the render.
 pr_name = "Release{% if package and version %} {{ package }} v{{ version }}{% elif version %} v{{ version }}{% endif %}"
-# Commits are imperative ("Add X", "Fix Y"), not Conventional Commits: map subject verbs to bumps.
-# Both regexes apply regardless of the version, so the right pair depends on the crate's major.
-# 0.x (Cargo's rule: 0.MINOR is the breaking position): additions and fixes are patch bumps,
-# breaking changes are minor. No custom_major_increment_regex in 0.x: it would jump to 1.0.0.
-custom_minor_increment_regex = "\\A(Break|Change|Rename|Replace|Remove|Drop|Delete)\\b|(?m:^BREAKING CHANGE:)"
+# Commits are imperative ("Add X", "Fix Y"), not Conventional Commits. Subject verbs do not set
+# the bump ("Drop references to missing docs" is no break): semver_check finds API breaks, and a
+# behavior break needs a "BREAKING CHANGE:" line in the commit body.
+# 0.x (Cargo's rule: 0.MINOR is the breaking position): breaking changes are minor bumps, all
+# else patch. No custom_major_increment_regex in 0.x: it would jump to 1.0.0.
+custom_minor_increment_regex = "(?m:^BREAKING CHANGE:)"
 # From 1.0.0 on, replace the line above with these two (per [[package]] in a mixed workspace):
 # custom_minor_increment_regex = "\\A(Add|Introduce|Support|Allow|Implement|Expose)\\b"
-# custom_major_increment_regex = "\\ABreak\\b|(?m:^BREAKING CHANGE:)"
+# custom_major_increment_regex = "(?m:^BREAKING CHANGE:)"
 # Tag names are set explicitly per [[package]] below: the main crate (the driver) gets
 # "v{{ version }}", every other published crate "{{ package }}-v{{ version }}".
 
