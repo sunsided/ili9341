@@ -1,5 +1,5 @@
 # Code scanning (CodeQL, clippy and zizmor as SARIF) and dependency submission (SPDX SBOM).
-# docs/ci.md, docs/supply-chain.md. Action refs are tags here; pin with scripts/pin-actions.py.
+# docs/ci.md, docs/supply-chain.md. Action refs are pinned to commit SHAs (scripts/pin-actions.py).
 # Reporting only: ci.yml and actions-lint.yml stay the blocking checks, so none of these jobs is
 # a required status check.
 name: Security
