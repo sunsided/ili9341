@@ -97,7 +97,7 @@ release-plz, `dependabot/*`) are the only exceptions. Rename Copilot's `copilot/
   checks the subject.
 - The subject verb does not set the version bump. release-plz finds API breaks with
   cargo-semver-checks; for a behavior change it cannot see, write a `Breaking:`
-  line (or `BREAKING CHANGE:`) in
+  line of its own (or `BREAKING CHANGE:`) in
   the body.
 - A PR merges with a merge commit, or as a squash. A squash uses the PR title and
   description. Write both with care. GitHub deletes the head branch after the merge.
