@@ -35,7 +35,9 @@ tasks:
     desc: Build all targets in the workspace for the host
     cmds:
       - cargo build --workspace --all-targets --all-features {{.CLI_ARGS}}
+      # The fuzz targets need nightly and cargo-fuzz; `task ci` still builds them unconditionally.
       - task: fuzz:build
+        if: rustup toolchain list | grep -q nightly && cargo fuzz --version >/dev/null 2>&1
 
   build:embedded:
     desc: Build the no_std crates for the embedded targets used in CI
