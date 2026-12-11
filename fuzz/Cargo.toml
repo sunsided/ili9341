@@ -11,7 +11,7 @@ cargo-fuzz = true
 [workspace]
 
 [dependencies]
-fake-bus = "0.1.0"
+fake-bus = "0.2.0"
 libfuzzer-sys = "0.4.13"
 ili9341-ng = { path = "../ili9341-ng" }
 ili9341-sim = { path = "../ili9341-sim" }

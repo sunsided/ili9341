@@ -10,7 +10,7 @@ publish = false
 crate-type = ["cdylib"]
 
 [dependencies]
-fake-bus = "0.1.0"
+fake-bus = "0.2.0"
 ili9341-sim = { path = "../../ili9341-sim" }
 wokwi_chip_ll = "0.2.0"
 

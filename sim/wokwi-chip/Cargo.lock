@@ -30,9 +30,9 @@ dependencies = [
 
 [[package]]
 name = "fake-bus"
-version = "0.1.0"
+version = "0.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "5408a3d2eb43d2cc17cc14944644f52ad528bf57466506085d2bba8e9be09feb"
+checksum = "a9da4611ceee916ac8ad9fa6754546fbbccf173ec6dcf4d3e5c24de4df907029"
 dependencies = [
  "embedded-hal",
  "embedded-hal-async",
@@ -55,7 +55,7 @@ checksum = "f6b7a0672de33183ac8ab7ba2c3be881a8e35cada29636a08f3bc76680085188"
 
 [[package]]
 name = "ili9341-commands"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "bitfield-struct",
  "hardware-commands",
@@ -63,7 +63,7 @@ dependencies = [
 
 [[package]]
 name = "ili9341-sim"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "fake-bus",
  "ili9341-commands",
